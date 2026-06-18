@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>สระ อา AR Bubble Pop - เกมภาษาไทย ป.2</title>
+    <!-- Tailwind CSS for Modern UI -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Google: Mali (Friendly kids style) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Mali:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <!-- MediaPipe Libraries for Hand Tracking -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            font-family: 'Mali', cursive, sans-serif;
+            background: linear-gradient(135deg, #FFEBF0 0%, #E8F5FF 100%);
+            overflow-x: hidden;
+        }
+        /* Pulse Animation for Loading Indicator */
+        @keyframes customPulse {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.05); opacity: 0.8; }
+        }
+        .pulse-loader {
+            animation: customPulse 2s infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-between p-2 md:p-6 select-none">
+
+    <!-- Top Navigation / Title -->
+    <header class="w-full max-w-4xl bg-white/80 backdrop-blur-md rounded-2xl p-4 shadow-lg border border-pink-100 flex flex-col md:flex-row justify-between items-center gap-4 mb-4">
+        <div class="flex items-center gap-3">
+            <span class="text-4xl">🎈</span>
+            <div>
+                <h1 class="text-2xl md:text-3xl font-bold text-pink-600">เกมล่าน้ำเต้าสระอา AR</h1>
+                <p class="text-xs md:text-sm text-sky-600 font-semibold">ภาษาไทย ชั้นประถมศึกษาปีที่ 2</p>
+            </div>
+        </div>
+        <div class="flex gap-4 text-sm md:text-base">
+            <div class="bg-pink-100 text-pink-700 px-4 py-2 rounded-xl font-bold border border-pink-200">
+                คะแนน: <span id="score-display">0</span>
+            </div>
+            <div class="bg-sky-100 text-sky-700 px-4 py-2 rounded-xl font-bold border border-sky-200">
+                เวลา: <span id="time-display">60</span> วิ
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="w-full max-w-4xl flex-1 flex flex-col lg:flex-row gap-6 items-center justify-center">
+        
+        <!-- Left Side: Interactive AR Arena -->
+        <div class="relative w-full lg:w-[640px] aspect-[4/3] bg-slate-900 rounded-2xl overflow-hidden shadow-2xl border-4 border-white">
+            
+            <!-- Hidden Video Feed (Used for Processing) -->
+            <video id="webcam" class="hidden" autoplay playsinline></video>
+            
+            <!-- Active Interactive Canvas -->
+            <canvas id="game-canvas" class="w-full h-full object-cover transform scale-x-[-1]"></canvas>
+            
+            <!-- Instructions and Overlay Screens -->
+            <div id="loading-screen" class="absolute inset-0 bg-pink-50/95 flex flex-col items-center justify-center p-6 text-center z-10">
+                <div class="pulse-loader mb-6">
+                    <span class="text-7xl">📡</span>
+                </div>
+                <h2 class="text-2xl font-bold text-pink-600 mb-2">กำลังเตรียมความพร้อมของ AR...</h2>
+                <p class="text-slate-600 max-w-md text-sm md:text-base">ระบบกำลังเชื่อมต่อกล้องและโมเดลตรวจจับการเคลื่อนไหวของนิ้วกรุณารอสักครู่ (อาจใช้เวลา 5-10 วินาทีแรก)</p>
+                <div class="w-48 bg-slate-200 h-3 rounded-full overflow-hidden mt-4 border border-pink-200">
+                    <div id="progress-bar" class="bg-pink-500 h-full w-1/12 transition-all duration-500"></div>
+                </div>
+            </div>
+
+            <!-- Start Game Overlay -->
+            <div id="start-overlay" class="absolute inset-0 bg-sky-900/90 backdrop-blur-sm flex flex-col items-center justify-center p-6 text-center z-20 hidden">
+                <span class="text-6xl mb-4 animate-bounce">👆</span>
+                <h2 class="text-3xl font-bold text-white mb-2">ยินดีต้อนรับสู่เกมสระอา AR!</h2>
+                <p class="text-sky-200 max-w-md mb-6">กางนิ้วชี้ของคุณแล้วโบกผ่านหน้ากล้อง จะมีจุดสีทองวิ่งตามปลายนิ้ว ใช้ปลายนิ้วจิ้มฟองสบู่คำศัพท์ที่มี <strong class="text-yellow-300">"สระ อา"</strong> เพื่อสะสมแต้ม!</p>
+                <button id="btn-start" class="px-8 py-4 bg-yellow-400 hover:bg-yellow-300 text-slate-900 font-bold text-xl rounded-full shadow-lg transform active:scale-95 transition-all">
+                    อนุญาตกล้อง & เริ่มเล่น
+                </button>
+            </div>
+
+            <!-- Game Over Overlay -->
+            <div id="game-over-overlay" class="absolute inset-0 bg-pink-900/95 flex flex-col items-center justify-center p-6 text-center z-20 hidden">
+                <span class="text-7xl mb-4">👑</span>
+                <h2 class="text-3xl font-bold text-white mb-2">จบเกมแล้วจ้า!</h2>
+                <p class="text-pink-200 text-lg mb-4">เก่งมากเลยเด็กๆ มารวมคะแนนกันเถอะ</p>
+                <div class="bg-white/10 rounded-2xl p-4 mb-6 border border-white/20 w-full max-w-sm">
+                    <p class="text-white text-xl">คะแนนที่ได้: <span id="final-score" class="font-bold text-yellow-300 text-3xl">0</span> คะแนน</p>
+                    <p class="text-white text-sm mt-2 opacity-80" id="performance-feedback"></p>
+                </div>
+                <button id="btn-replay" class="px-8 py-4 bg-sky-400 hover:bg-sky-300 text-white font-bold text-xl rounded-full shadow-lg transform active:scale-95 transition-all">
+                    เล่นอีกครั้ง 🔄
+                </button>
+            </div>
+        </div>
+
+        <!-- Right Side: Educational Guide & Score Board -->
+        <div class="w-full lg:w-72 flex flex-col gap-4 self-stretch">
+            
+            <!-- Quick How-to-play Card -->
+            <div class="bg-white/90 rounded-2xl p-4 shadow-md border border-sky-100 flex-1">
+                <h3 class="text-lg font-bold text-sky-700 border-b pb-2 mb-3 flex items-center gap-2">
+                    <span>💡</span> วิธีการเล่นเกมนิ้ววิเศษ
+                </h3>
+                <ol class="space-y-3 text-sm text-slate-700">
+                    <li class="flex items-start gap-2">
+                        <span class="bg-sky-100 text-sky-700 w-5 h-5 rounded-full flex items-center justify-center shrink-0 font-bold text-xs mt-0.5">1</span>
+                        <span>ชูน้อง <strong>นิ้วชี้</strong> 👆 ขึ้นมาหน้ากล้องจนมีจุดวงกลมสีทองล้อมรอบปลายนิ้ว</span>
+                    </li>
+                    <li class="flex items-start gap-2">
+                        <span class="bg-sky-100 text-sky-700 w-5 h-5 rounded-full flex items-center justify-center shrink-0 font-bold text-xs mt-0.5">2</span>
+                        <span>เคลื่อนไหวลากนิ้วไปสัมผัสกับฟองสบู่คำศัพท์ลอยขึ้นมา</span>
+                    </li>
+                    <li class="flex items-start gap-2">
+                        <span class="bg-pink-100 text-pink-700 w-5 h-5 rounded-full flex items-center justify-center shrink-0 font-bold text-xs mt-0.5">3</span>
+                        <span>จิ้มเฉพาะคำที่สะกดด้วย <strong class="text-pink-600">สระ อา (-า)</strong> เพื่อรับคะแนนบวก หากจิ้มผิดสระจะติดลบนะจ๊ะ</span>
+                    </li>
+                </ol>
+            </div>
+
+            <!-- Vocabulary Hint Box -->
+            <div class="bg-pink-50 rounded-2xl p-4 shadow-inner border border-pink-200">
+                <h4 class="text-md font-bold text-pink-700 mb-2 flex items-center gap-2">
+                    <span>📚</span> คลังคำศัพท์สระอาแสนสนุก
+                </h4>
+                <div class="flex flex-wrap gap-1.5 text-xs">
+                    <span class="px-2 py-1 bg-white rounded-lg text-slate-700 border border-pink-200 font-semibold">ก-า (กา)</span>
+                    <span class="px-2 py-1 bg-white rounded-lg text-slate-700 border border-pink-200 font-semibold">ต-า (ตา)</span>
+                    <span class="px-2 py-1 bg-white rounded-lg text-slate-700 border border-pink-200 font-semibold">ข-า (ขา)</span>
+                    <span class="px-2 py-1 bg-white rounded-lg text-slate-700 border border-pink-200 font-semibold">ย-า (ยา)</span>
+                    <span class="px-2 py-1 bg-white rounded-lg text-slate-700 border border-pink-200 font-semibold">ห-ม-า (หมา)</span>
+                    <span class="px-2 py-1 bg-white rounded-lg text-slate-700 border border-pink-200 font-semibold">จ-า-น (จาน)</span>
+                    <span class="px-2 py-1 bg-white rounded-lg text-slate-700 border border-pink-200 font-semibold">ด-า-ร-า</span>
+                </div>
+                <p class="text-[11px] text-slate-500 mt-3 leading-tight">สระ อา เป็นสระเสียงยาว เขียนไว้หลังพยัญชนะต้น</p>
+            </div>
+            
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="w-full max-w-4xl text-center py-4 text-xs text-slate-500 font-medium">
+        สระอา AR Bubble Pop © 2026 พัฒนาขึ้นด้วย MediaPipe Hands เพื่อการเรียนรู้ของนักเรียนประถมศึกษา
+    </footer>
+
+    <!-- Audio Synthesis System and Core Game Logic -->
+    <script>
+        // --- SOUND GENERATOR (Web Audio API) ---
+        class SoundFX {
+            constructor() {
+                this.ctx = null;
+            }
+            init() {
+                if (!this.ctx) {
+                    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+            }
+            playPop() {
+                this.init();
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(150, this.ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(800, this.ctx.currentTime + 0.1);
+                
+                gain.gain.setValueAtTime(0.3, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.15);
+                
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.15);
+            }
+            playCorrect() {
+                this.init();
+                const now = this.ctx.currentTime;
+                // High double ding
+                const playNote = (freq, start, duration) => {
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, start);
+                    gain.gain.setValueAtTime(0.2, start);
+                    gain.gain.exponentialRampToValueAtTime(0.01, start + duration);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(start);
+                    osc.stop(start + duration);
+                };
+                playNote(523.25, now, 0.1); // C5
+                playNote(659.25, now + 0.08, 0.2); // E5
+            }
+            playWrong() {
+                this.init();
+                const now = this.ctx.currentTime;
+                // Low buzz/sad tone
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(220, now); // A3
+                osc.frequency.linearRampToValueAtTime(110, now + 0.3); // A2
+                
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(now + 0.3);
+            }
+            playClick() {
+                this.init();
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(400, this.ctx.currentTime);
+                gain.gain.setValueAtTime(0.1, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, this.ctx.currentTime + 0.05);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + 0.05);
+            }
+        }
+
+        const sound = new SoundFX();
+
+        // --- WORD COLLECTIONS ---
+        const targetWords = [
+            { text: "ตา", isSraAa: true },
+            { text: "ขา", isSraAa: true },
+            { text: "ยา", isSraAa: true },
+            { text: "กา", isSraAa: true },
+            { text: "จาน", isSraAa: true },
+            { text: "หมา", isSraAa: true },
+            { text: "ฝา", isSraAa: true },
+            { text: "ยาย", isSraAa: true },
+            { text: "ปลา", isSraAa: true },
+            { text: "ดารา", isSraAa: true },
+            { text: "สาด", isSraAa: true },
+            { text: "ปราสาท", isSraAa: true }
+        ];
+
+        const distractorWords = [
+            { text: "มี", isSraAa: false }, // สระอี
+            { text: "ปู", isSraAa: false }, // สระอู
+            { text: "เป็ด", isSraAa: false }, // สระเอะ
+            { text: "โต", isSraAa: false }, // สระโอ
+            { text: "ดี", isSraAa: false },
+            { text: "ดู", isSraAa: false },
+            { text: "หู", isSraAa: false },
+            { text: "เข็ม", isSraAa: false },
+            { text: "มือ", isSraAa: false }, // สระอือ
+            { text: "เรียน", isSraAa: false }
+        ];
+
+        // --- CONFIGURATION & GAME STATES ---
+        const canvas = document.getElementById('game-canvas');
+        const ctx = canvas.getContext('2d');
+        const videoElement = document.getElementById('webcam');
+        
+        let gameState = 'loading'; // loading, start_screen, playing, game_over
+        let score = 0;
+        let gameTimeLeft = 60;
+        let gameInterval = null;
+        let bubbles = [];
+        let particles = [];
+        
+        // Hand tracking positions
+        let activePointer = null; // {x, y} relative to canvas size
+        let pointerHistory = []; // Trail of pointer movements (dashed trail effect)
+        const MAX_TRAIL_LENGTH = 15;
+
+        // --- BUBBLE & PARTICLE CLASS ---
+        class Bubble {
+            constructor() {
+                this.reset();
+                // Spawn randomly along the bottom of the viewport
+                this.y = canvas.height + Math.random() * 100 + 30;
+            }
+            reset() {
+                this.x = Math.random() * (canvas.width - 120) + 60;
+                this.y = canvas.height + 50;
+                this.radius = Math.random() * 20 + 35; // 35 - 55 radius
+                this.speed = Math.random() * 1.5 + 1.2; // vertical float speed
+                this.pulsePhase = Math.random() * Math.PI;
+                
+                // Select word
+                if (Math.random() < 0.6) {
+                    const item = targetWords[Math.floor(Math.random() * targetWords.length)];
+                    this.text = item.text;
+                    this.isSraAa = item.isSraAa;
+                } else {
+                    const item = distractorWords[Math.floor(Math.random() * distractorWords.length)];
+                    this.text = item.text;
+                    this.isSraAa = item.isSraAa;
+                }
+                
+                // Colors
+                this.color = this.isSraAa ? 'rgba(236, 72, 153, 0.85)' : 'rgba(56, 189, 248, 0.85)'; // Pink vs Blue
+                this.borderColor = this.isSraAa ? '#F472B6' : '#38BDF8';
+            }
+            update() {
+                this.y -= this.speed;
+                this.pulsePhase += 0.03;
+                
+                // Out of screen -> reset at bottom
+                if (this.y < -this.radius) {
+                    this.reset();
+                }
+            }
+            draw() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                
+                // Subtle pulse scaling
+                const scale = 1 + Math.sin(this.pulsePhase) * 0.05;
+                ctx.scale(scale, scale);
+                
+                // Outer glow
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = this.borderColor;
+
+                // Bubble gradient
+                const grad = ctx.createRadialGradient(-this.radius/3, -this.radius/3, this.radius/5, 0, 0, this.radius);
+                grad.addColorStop(0, '#FFFFFF');
+                grad.addColorStop(0.3, this.color);
+                grad.addColorStop(1, 'rgba(255,255,255,0.1)');
+                
+                ctx.fillStyle = grad;
+                ctx.strokeStyle = this.borderColor;
+                ctx.lineWidth = 3;
+                
+                ctx.beginPath();
+                ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+                
+                // Highlight reflection
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+                ctx.beginPath();
+                ctx.arc(-this.radius/3, -this.radius/3, this.radius/5, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Text inside bubble (Mirrored back because Canvas is scaled X natively)
+                ctx.scale(-1, 1);
+                ctx.fillStyle = '#1E293B'; // Dark Slate for readability
+                ctx.font = 'bold 22px "Mali", cursive';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                
+                // Text shadow for high contrast on camera background
+                ctx.shadowColor = '#FFFFFF';
+                ctx.shadowBlur = 4;
+                
+                ctx.fillText(this.text, 0, 2);
+                ctx.restore();
+            }
+        }
+
+        class PopParticle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.radius = Math.random() * 4 + 2;
+                this.angle = Math.random() * Math.PI * 2;
+                this.speed = Math.random() * 4 + 2;
+                this.alpha = 1;
+                this.decay = Math.random() * 0.03 + 0.02;
+            }
+            update() {
+                this.x += Math.cos(this.angle) * this.speed;
+                this.y += Math.sin(this.angle) * this.speed;
+                this.alpha -= this.decay;
+            }
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        // Initialize Bubble list
+        function initGameElements() {
+            bubbles = [];
+            for (let i = 0; i < 5; i++) {
+                bubbles.push(new Bubble());
+            }
+            particles = [];
+            score = 0;
+            gameTimeLeft = 60;
+            document.getElementById('score-display').innerText = score;
+            document.getElementById('time-display').innerText = gameTimeLeft;
+        }
+
+        // Trigger bubble burst
+        function triggerPop(bubble) {
+            sound.playPop();
+            
+            // Pop Particles
+            for (let i = 0; i < 15; i++) {
+                particles.push(new PopParticle(bubble.x, bubble.y, bubble.borderColor));
+            }
+
+            if (bubble.isSraAa) {
+                score += 10;
+                sound.playCorrect();
+                showFloatingText(`+10 ${bubble.text}!`, bubble.x, bubble.y, '#10B981');
+            } else {
+                score = Math.max(0, score - 5);
+                sound.playWrong();
+                showFloatingText(`ไม่ใช่สระอา! -5`, bubble.x, bubble.y, '#EF4444');
+            }
+            document.getElementById('score-display').innerText = score;
+            bubble.reset();
+        }
+
+        // Floating info indicators (+10 / -5)
+        let floatingTexts = [];
+        function showFloatingText(text, x, y, color) {
+            floatingTexts.push({
+                text, x, y, color,
+                alpha: 1,
+                speedY: -1.5
+            });
+        }
+
+        function drawFloatingTexts() {
+            ctx.save();
+            // Scale mirror text back
+            for (let i = floatingTexts.length - 1; i >= 0; i--) {
+                let ft = floatingTexts[i];
+                ft.y += ft.speedY;
+                ft.alpha -= 0.02;
+                
+                if (ft.alpha <= 0) {
+                    floatingTexts.splice(i, 1);
+                    continue;
+                }
+                
+                ctx.globalAlpha = ft.alpha;
+                ctx.fillStyle = ft.color;
+                ctx.font = 'bold 24px "Mali", cursive';
+                ctx.textAlign = 'center';
+                
+                // Draw text mirrored on X
+                ctx.save();
+                ctx.translate(ft.x, ft.y);
+                ctx.scale(-1, 1);
+                ctx.fillText(ft.text, 0, 0);
+                ctx.restore();
+            }
+            ctx.restore();
+        }
+
+        // --- MEDIAPIPE HANDS SETUP ---
+        const hands = new Hands({
+            locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+
+        hands.setOptions({
+            maxNumHands: 1,
+            modelComplexity: 1,
+            minDetectionConfidence: 0.6,
+            minTrackingConfidence: 0.6
+        });
+
+        // Track frame sizing
+        function setCanvasSize() {
+            canvas.width = 640;
+            canvas.height = 480;
+        }
+        setCanvasSize();
+
+        // Feed results from tracking
+        hands.onResults((results) => {
+            // Pre-flight check: Clear canvas before rendering new frames
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // 1. Draw Mirror-mode Camera Frame
+            ctx.save();
+            ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+            ctx.restore();
+
+            // Handle Screen-Specific States
+            if (gameState === 'loading') {
+                updateLoadingProgress(80);
+                hideLoadingScreen();
+            }
+
+            // 2. Track & Draw Finger Landmarks
+            activePointer = null;
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                
+                // Get coordinates for Index Finger Tip (Landmark 8)
+                const indexTip = landmarks[8];
+                
+                // Map from normal [0, 1] range to canvas workspace
+                activePointer = {
+                    x: indexTip.x * canvas.width,
+                    y: indexTip.y * canvas.height
+                };
+
+                // Add pointer trace path (recent coordinate history)
+                pointerHistory.push({ x: activePointer.x, y: activePointer.y });
+                if (pointerHistory.length > MAX_TRAIL_LENGTH) {
+                    pointerHistory.shift();
+                }
+
+                // Render hand bones & points manually to customize styles beautifully
+                drawHandStructure(landmarks);
+            } else {
+                // Decay finger pointer history trail if no hands are visible
+                if (pointerHistory.length > 0) {
+                    pointerHistory.shift();
+                }
+            }
+
+            // 3. Render Dotted Trail
+            drawDottedTrail();
+
+            // 4. Update and Draw Game Elements
+            if (gameState === 'playing') {
+                updateAndDrawGame();
+            } else if (gameState === 'start_screen') {
+                drawCalibratorOverlay();
+            }
+        });
+
+        // Draw custom elegant skeleton
+        function drawHandStructure(landmarks) {
+            ctx.save();
+            
+            // Connect joints
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.lineWidth = 4;
+            
+            // Quick simplified hand skeleton connections map
+            const connections = [
+                [0, 1], [1, 2], [2, 3], [3, 4], // Thumb
+                [0, 5], [5, 6], [6, 7], [7, 8], // Index
+                [0, 9], [9, 10], [10, 11], [11, 12], // Middle
+                [0, 13], [13, 14], [14, 15], [15, 16], // Ring
+                [0, 17], [17, 18], [18, 19], [19, 20]  // Pinky
+            ];
+            
+            connections.forEach(([p1, p2]) => {
+                ctx.beginPath();
+                ctx.moveTo(landmarks[p1].x * canvas.width, landmarks[p1].y * canvas.height);
+                ctx.lineTo(landmarks[p2].x * canvas.width, landmarks[p2].y * canvas.height);
+                ctx.stroke();
+            });
+
+            // Draw joint nodes
+            landmarks.forEach((pt, idx) => {
+                let radius = 5;
+                let color = '#38BDF8'; // Sky blue for general joints
+                
+                if (idx === 8) {
+                    // Make index tip pointer bigger and flashy
+                    radius = 12;
+                    color = '#FBBF24'; // Golden Yellow pointer target
+                } else if ([4, 12, 16, 20].includes(idx)) {
+                    // Tips are pink
+                    radius = 7;
+                    color = '#EC4899';
+                }
+
+                ctx.fillStyle = color;
+                ctx.beginPath();
+                ctx.arc(pt.x * canvas.width, pt.y * canvas.height, radius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Draw tiny ring highlight on pointer
+                if (idx === 8) {
+                    ctx.strokeStyle = '#FFFFFF';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.arc(pt.x * canvas.width, pt.y * canvas.height, radius + 3, 0, Math.PI * 2);
+                    ctx.stroke();
+                }
+            });
+
+            ctx.restore();
+        }
+
+        // Draw Dot Trail showing finger movement history
+        function drawDottedTrail() {
+            if (pointerHistory.length < 2) return;
+            
+            ctx.save();
+            ctx.lineWidth = 5;
+            ctx.lineCap = 'round';
+            ctx.setLineDash([2, 8]); // Generates dotted/dashed pattern
+
+            // Draw line connecting recent history positions with fading color gradient
+            for (let i = 1; i < pointerHistory.length; i++) {
+                const ratio = i / pointerHistory.length;
+                ctx.strokeStyle = `rgba(251, 191, 36, ${ratio})`; // Golden trail
+                
+                ctx.beginPath();
+                ctx.moveTo(pointerHistory[i-1].x, pointerHistory[i-1].y);
+                ctx.lineTo(pointerHistory[i].x, pointerHistory[i].y);
+                ctx.stroke();
+            }
+            ctx.restore();
+        }
+
+        // Real-time gameplay loops called within hand results context
+        function updateAndDrawGame() {
+            // 1. Process Particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.update();
+                p.draw();
+                if (p.alpha <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+
+            // 2. Process Bubbles
+            bubbles.forEach((b) => {
+                b.update();
+                
+                // Collision Detection with Index Tip (Landmark 8 pointer)
+                if (activePointer) {
+                    const dx = b.x - activePointer.x;
+                    const dy = b.y - activePointer.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < b.radius + 15) { // With 15px pointer radius padding
+                        triggerPop(b);
+                    }
+                }
+                
+                b.draw();
+            });
+
+            // 3. Render Floating notifications
+            drawFloatingTexts();
+        }
+
+        // Visual guide when game is pending start
+        function drawCalibratorOverlay() {
+            ctx.save();
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw a guide overlay bounding box in the middle of screen
+            ctx.strokeStyle = '#FBBF24';
+            ctx.lineWidth = 3;
+            ctx.setLineDash([6, 6]);
+            ctx.strokeRect(canvas.width/4, canvas.height/4, canvas.width/2, canvas.height/2);
+            
+            ctx.scale(-1, 1);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = 'bold 20px "Mali", cursive';
+            ctx.textAlign = 'center';
+            ctx.fillText("👋 โชว์นิ้วของคุณที่ช่องนี้เพื่อเริ่มต้น", -canvas.width/2, canvas.height/2 + 10);
+            ctx.restore();
+        }
+
+        // --- GAME CONTROLS ---
+        const startOverlay = document.getElementById('start-overlay');
+        const gameOverOverlay = document.getElementById('game-over-overlay');
+        const btnStart = document.getElementById('btn-start');
+        const btnReplay = document.getElementById('btn-replay');
+
+        btnStart.addEventListener('click', () => {
+            sound.playClick();
+            startOverlay.classList.add('hidden');
+            startGame();
+        });
+
+        btnReplay.addEventListener('click', () => {
+            sound.playClick();
+            gameOverOverlay.classList.add('hidden');
+            startGame();
+        });
+
+        function startGame() {
+            initGameElements();
+            gameState = 'playing';
+            
+            // Setup Timer Interval
+            if (gameInterval) clearInterval(gameInterval);
+            gameInterval = setInterval(() => {
+                gameTimeLeft--;
+                document.getElementById('time-display').innerText = gameTimeLeft;
+                
+                if (gameTimeLeft <= 0) {
+                    endGame();
+                }
+            }, 1000);
+        }
+
+        function endGame() {
+            gameState = 'game_over';
+            if (gameInterval) clearInterval(gameInterval);
+            
+            // Render results
+            document.getElementById('final-score').innerText = score;
+            
+            let feedback = "เยี่ยมไปเลย พยายามต่อไปนะจ๊ะ!";
+            if (score >= 150) {
+                feedback = "ยอดเยี่ยมที่สุด! น้องเก่งภาษาไทยและจับสระอาได้ดีมาก ⭐⭐⭐";
+            } else if (score >= 80) {
+                feedback = "สุดยอดไปเลย! เก่งขึ้นเยอะมากสระอา ป.2 ผ่านฉลุย ⭐⭐";
+            } else if (score > 30) {
+                feedback = "ทำได้ดีมากครับ ลองฝึกจิ้มบ่อยๆ จะจำสระอาได้ดีขึ้นนะ ⭐";
+            }
+            document.getElementById('performance-feedback').innerText = feedback;
+            gameOverOverlay.classList.remove('hidden');
+        }
+
+        // Handle initial progress UI
+        let progressPercent = 10;
+        const progressTimer = setInterval(() => {
+            progressPercent = Math.min(progressPercent + 15, 95);
+            updateLoadingProgress(progressPercent);
+        }, 300);
+
+        function updateLoadingProgress(pct) {
+            document.getElementById('progress-bar').style.width = `${pct}%`;
+        }
+
+        function hideLoadingScreen() {
+            clearInterval(progressTimer);
+            document.getElementById('loading-screen').classList.add('hidden');
+            startOverlay.classList.remove('hidden');
+            gameState = 'start_screen';
+        }
+
+        // --- BOOTSTRAP WEBCAM ---
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({ image: videoElement });
+            },
+            width: 640,
+            height: 480
+        });
+
+        camera.start().catch((err) => {
+            console.error("Camera startup failed:", err);
+            const loadScreen = document.getElementById('loading-screen');
+            loadScreen.innerHTML = `
+                <span class="text-7xl mb-4">⚠️</span>
+                <h2 class="text-2xl font-bold text-red-500 mb-2">ไม่สามารถเข้าถึงกล้องได้</h2>
+                <p class="text-slate-600 max-w-md">โปรนอนุญาตสิทธิ์การเข้าถึงกล้องถ่ายรูป หรือตรวจสอบว่าไม่มีโปรแกรมอื่นใช้งานกล้องอยู่เพื่อรันเกมนิ้ววิเศษ AR</p>
+            `;
+        });
+    </script>
+</body>
+</html>
